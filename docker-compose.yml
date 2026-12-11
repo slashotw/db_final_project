@@ -1,0 +1,89 @@
+# =============================================================================
+# 一個指令啟動整套系統：docker compose up --build
+#
+# 啟動順序：
+#   1. db       MySQL 8.4，等到可以連線才算「healthy」
+#   2. db-init  執行 schema/schema.sql 建表，並匯入 data/ 的 CSV（只跑一次就結束）
+#   3. backend  FastAPI，http://localhost:8000
+#   4. frontend Nginx 提供網頁，http://localhost:8080（API 請求轉給 backend）
+#
+# 設定值可以寫在 .env（參考 .env.example）。
+# 沒有 .env 也能啟動：${變數:-預設值} 會使用冒號後面的預設值。
+#
+# 重置資料：docker compose down -v（-v 會刪掉資料庫 volume，下次啟動重新匯入 CSV）
+# =============================================================================
+
+# 資料庫連線設定，db-init 和 backend 共用（YAML 錨點 &db-env，下面用 *db-env 引用）
+x-db-env: &db-env
+  DB_HOST: db
+  DB_PORT: "3306"
+  DB_NAME: ${DB_NAME:-mini_thsr}
+  DB_USER: ${DB_USER:-thsr}
+  DB_PASSWORD: ${DB_PASSWORD:-thsr_password}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  # ---------------------------------------------------------------- MySQL
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-mini_thsr}
+      MYSQL_USER: ${DB_USER:-thsr}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-thsr_password}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_password}
+      TZ: Asia/Taipei
+    # 使用 utf8mb4，中文車站名、使用者名稱才不會變亂碼
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    # 只開放本機連線，方便用 DBeaver 等工具查看資料。
+    # 用 3307 是為了避免和電腦上已安裝的 MySQL（3306）衝突。
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-3307}:3306"
+    # 資料存在 named volume，docker compose down 之後重開，訂單仍然存在
+    volumes:
+      - mysql_data:/var/lib/mysql
+    # 能用帳號密碼連進去並執行 SELECT 1，才算準備好
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD -e 'SELECT 1' $$MYSQL_DATABASE"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  # ---------------------------------------------------------------- 初始化（一次性工作）
+  db-init:
+    build: ./backend
+    command: ["python", "db_init.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *db-env
+    # schema 與 CSV 在 backend 資料夾外面，所以掛進容器（唯讀）
+    volumes:
+      - ./data:/app/data:ro
+      - ./schema:/app/schema:ro
+
+  # ---------------------------------------------------------------- 後端 API
+  backend:
+    build: ./backend
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *db-env
+      DEBUG: "false"
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- 前端網頁
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "8080:80"
+
+volumes:
+  mysql_data:

@@ -1,0 +1,38 @@
+[project]
+name = "mini-thsr-backend"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",          # Web 框架
+    "uvicorn>=0.32",           # 執行 FastAPI 的伺服器
+    "pymysql[rsa]>=1.1",       # MySQL 驅動；[rsa] 會安裝 cryptography，MySQL 8 預設的登入驗證需要它
+    "python-dotenv>=1.0",      # 讀取 .env
+]
+
+# Only install dependencies; the source code is not packaged
+[tool.setuptools]
+py-modules = []
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+]
+ignore = [
+    "E501", # line length is handled by the formatter; long SQL strings are allowed
+    "B008", # FastAPI 的 Body(...) 寫在參數預設值是正常用法
+]

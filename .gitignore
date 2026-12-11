@@ -1,0 +1,17 @@
+# Local environment
+.env
+
+# Generated Python files
+**/__pycache__/
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 助教會把測試用 CSV 放進 data/，繳交時 data/ 必須是空的
+data/*.csv
