@@ -73,42 +73,23 @@ class BookingRepository:
                 rows,
             )
 
-    def mark_cancelled(self, booking_id: int) -> None:
-        """把訂單改成已取消。車票資料保留，供歷史查詢。
+    def cancel(self, booking_id: int, user_id: str) -> bool:
+        """把「屬於這個使用者、而且還有效」的訂單改成已取消，回傳有沒有改到。
 
-        判斷座位是否被占用時只看 status = 'confirmed' 的訂單，
-        所以改成 cancelled 之後，這些座位在該區間立刻可以再賣。
+        檢查狀態和修改在同一句 UPDATE 完成，所以同一筆訂單同時被取消兩次時，只有一次會成功。
+        車票資料保留供歷史查詢；判斷占位時只看 confirmed 的訂單，所以座位立刻可以再賣。
         """
         with self.conn.cursor() as cur:
-            cur.execute(
+            return cur.execute(
                 """
                 UPDATE bookings
                 SET status = 'cancelled', cancelled_at = NOW()
-                WHERE booking_id = %s
-                """,
-                (booking_id,),
-            )
-
-    # ------------------------------------------------------------ 查詢
-    def lock_booking(self, booking_id: int, user_id: str) -> dict[str, Any] | None:
-        """取消訂單前，鎖住「屬於這個使用者」的這筆訂單（必須在交易裡呼叫）。
-
-        FOR UPDATE 讓同一筆訂單同時被取消兩次時，第二個請求會等第一個完成，
-        之後讀到的 status 已經是 cancelled，就會回 409 ALREADY_CANCELLED。
-        查不到（訂單不存在或不屬於這個使用者）回傳 None。
-        """
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT booking_id, status
-                FROM bookings
-                WHERE booking_id = %s AND user_id = %s
-                FOR UPDATE
+                WHERE booking_id = %s AND user_id = %s AND status = 'confirmed'
                 """,
                 (booking_id, user_id),
-            )
-            return cur.fetchone()
+            ) == 1
 
+    # ------------------------------------------------------------ 查詢
     def find_by_id(self, booking_id: int) -> dict[str, Any] | None:
         """用訂單編號查一筆訂單。"""
         with self.conn.cursor() as cur:
