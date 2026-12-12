@@ -33,7 +33,8 @@ services:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_password}
       TZ: Asia/Taipei
     # 使用 utf8mb4，中文車站名、使用者名稱才不會變亂碼
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    # 定序用 utf8mb4_0900_bin（區分大小寫），tpe 才不會被當成 TPE
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_bin"]
     # 只開放本機連線，方便用 DBeaver 等工具查看資料。
     # 用 3307 是為了避免和電腦上已安裝的 MySQL（3306）衝突。
     ports:
