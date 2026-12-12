@@ -4,11 +4,11 @@
   1. 起站、迄站存在                       → 不存在回 422
   2. 這個車次在這一天有開                  → 沒開（或車次不存在）回 404
   3. 這班車有停起站和迄站，且先到起站       → 否則回 422
-全部通過後，回傳 Trip（包含起迄站的停靠序號與時刻）。
+全部通過後，回傳 Trip（包含起迄站的停靠序號）。
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 
 import pymysql
 
@@ -23,12 +23,8 @@ class Trip:
 
     train_no: str
     travel_date: date
-    from_station_id: str
-    to_station_id: str
     from_seq: int  # 起站的停靠序號
     to_seq: int  # 迄站的停靠序號（一定大於 from_seq）
-    departure_time: timedelta  # 起站時刻（資料庫的 TIME 會讀成 timedelta）
-    arrival_time: timedelta  # 迄站時刻
 
 
 def ensure_stations_exist(conn: pymysql.connections.Connection, *station_ids: str) -> None:
@@ -68,10 +64,6 @@ def resolve_trip(
     return Trip(
         train_no=train_no,
         travel_date=travel_date,
-        from_station_id=from_station_id,
-        to_station_id=to_station_id,
         from_seq=from_stop["stop_seq"],
         to_seq=to_stop["stop_seq"],
-        departure_time=from_stop["stop_time"],
-        arrival_time=to_stop["stop_time"],
     )

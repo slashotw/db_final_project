@@ -46,7 +46,7 @@
 | | `user_service.py`、`station_service.py` | 使用者、車站列表 |
 | repositories | `seat_repository.py` | **`find_available_seats()`：判斷座位能不能賣的唯一 SQL**（區間重疊條件在這裡） |
 | | `train_repository.py` | 班次是否存在、`lock_run()`（FOR UPDATE）、停靠站、查班次 |
-| | `booking_repository.py` | 新增訂單／車票、取消、`lock_booking()`、查訂單 |
+| | `booking_repository.py` | 新增訂單／車票、`cancel()` 取消、查訂單 |
 | | `user_repository.py`、`station_repository.py` | 使用者、車站 |
 | responses | `common.py` | `SeatResponse`、時刻格式 `format_time()`、座位編號 `format_seat_id()` |
 | | 其他 | 各 API 的回應欄位（dataclass，欄位名稱就是 JSON 的 key） |
@@ -133,10 +133,9 @@ api/bookings.py            return asdict(booking)  →  200 + 訂單 JSON
 ### POST /bookings/{booking_id}/cancel（B6）
 1. JSON 無法解析 → 400；缺少 `user_id` → 422
 2. 訂單編號格式不對 → 404
-3. 交易：`lock_booking()` 鎖住「編號相同且屬於該使用者」的訂單
-   - 查不到（不存在、不屬於他、使用者不存在）→ 404
-   - 已是 `cancelled` → 409 `ALREADY_CANCELLED`
-   - 否則改成 `cancelled` → COMMIT，回傳訂單物件（座位保留供查詢）
+3. 交易：`cancel()` 執行 `UPDATE … WHERE booking_id AND user_id AND status = 'confirmed'`
+   - 改到 1 列 → COMMIT，回傳訂單物件（座位保留供查詢）
+   - 改到 0 列 → 再查一次：查不到（不存在、不屬於他、使用者不存在）→ 404；查得到代表已取消 → 409 `ALREADY_CANCELLED`
 
 ---
 
@@ -194,7 +193,7 @@ t8                                                409 NO_SEAT，ROLLBACK
 - **鎖什麼**：`train_runs` 的一列 = 「某車次在某一天」。同一班次的訂票全部在這裡排隊；不同班次鎖不同列，可以同時進行。
 - **為什麼看得到 A 的結果**：連線設為 READ COMMITTED，每一句 SELECT 都讀最新已 COMMIT 的資料。如果用 InnoDB 預設的 REPEATABLE READ，交易內的普通 SELECT 讀的是「交易中第一次讀取時」的快照，有可能看不到 A 剛 COMMIT 的車票。
 - **不會死結**：每筆訂票只鎖一列，而且是交易裡第一個上鎖的動作，沒有「互相等對方」的情況。
-- **取消**：`lock_booking()` 鎖住那筆訂單，兩個取消請求同時到，第二個會讀到 `cancelled` 而回 409。
+- **取消**：用單一 `UPDATE … WHERE status = 'confirmed'`，檢查和修改是同一個動作。兩個取消請求同時到，第二個改到 0 列，再查一次後回 409。
 
 ### 自己驗證
 
@@ -315,7 +314,7 @@ uv run python tools/concurrency_test.py --train 0603 --date 2026-12-07 --from TP
 - 新的查詢條件：仿照 `find_runs_between()` 的寫法，「有給才加 `AND …`」，值一律用 `%(名稱)s` 參數化
 
 ### 題型 10：修改營運期間
-1. `config.py`：`OPERATION_START`、`OPERATION_END`（也可以用環境變數設定）
+1. `config.py`：`OPERATION_START`、`OPERATION_END`
 2. 前端：`index.html` 日期欄位的 `min`、`max`，`main.js` 的 `isValidTravelDate()`
 3. `train_runs` 是匯入時產生的：`down -v` 後重啟
 
