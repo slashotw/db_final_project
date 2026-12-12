@@ -115,13 +115,11 @@ class BookingService:
 
             booking_repo = BookingRepository(conn)
             with transaction(conn):
-                # 鎖住這筆訂單，避免同時取消兩次
-                booking = booking_repo.lock_booking(booking_number, request.user_id)
-                if booking is None:
-                    raise NotFound(f"找不到使用者 {request.user_id} 的訂單 {request.booking_id}")
-                if booking["status"] == "cancelled":
+                if not booking_repo.cancel(booking_number, request.user_id):
+                    # 沒改到任何一列：訂單不存在／不是他的（404），或已經取消過（409）
+                    if not booking_repo.find_by_user(request.user_id, booking_number):
+                        raise NotFound(f"找不到使用者 {request.user_id} 的訂單 {request.booking_id}")
                     raise Conflict(ErrorCode.ALREADY_CANCELLED, "這筆訂單已經取消過了")
-                booking_repo.mark_cancelled(booking_number)
 
             return load_booking(conn, booking_number)
 

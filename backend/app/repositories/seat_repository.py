@@ -18,7 +18,7 @@ class SeatRepository:
         這是整個系統判斷座位能不能賣的唯一地方，
         GET /seats、GET /schedules（剩餘座位數）、POST /bookings（配位）都呼叫它。
 
-        做法：這班車的所有座位，扣掉「被占用」的座位。
+        做法：從這班車的所有座位中，挑出「不存在」占用它的車票的座位（NOT EXISTS）。
         一個座位被占用 = 存在一張車票，它的訂單
           (1) 是同一班車、同一天
           (2) 狀態是 confirmed（已取消的訂單不占位）
@@ -33,14 +33,17 @@ class SeatRepository:
             FROM seats s
             JOIN seat_letters sl ON sl.letter = s.seat_letter
             WHERE s.train_no = %(train_no)s
-              AND (s.car_no, s.row_no, s.seat_letter) NOT IN (
-                    -- 子查詢：這段區間內已經被占用的座位
-                    SELECT t.car_no, t.row_no, t.seat_letter
+              AND NOT EXISTS (
+                    -- 子查詢：占用這個座位、而且區間重疊的有效車票
+                    SELECT 1
                     FROM tickets t
                     JOIN bookings b ON b.booking_id = t.booking_id
                     WHERE b.train_no = %(train_no)s
                       AND b.travel_date = %(travel_date)s
                       AND b.status = 'confirmed'
+                      AND t.car_no = s.car_no
+                      AND t.row_no = s.row_no
+                      AND t.seat_letter = s.seat_letter
                       AND b.from_seq < %(to_seq)s
                       AND %(from_seq)s < b.to_seq
                   )

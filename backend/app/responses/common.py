@@ -1,18 +1,16 @@
 """多個回應共用的格式與轉換函式。"""
 
 from dataclasses import dataclass
-from datetime import time, timedelta
+from datetime import timedelta
 from typing import Any
 
 
-def format_time(value: timedelta | time) -> str:
+def format_time(value: timedelta) -> str:
     """把資料庫的 TIME 轉成 "HH:MM"。
 
     PyMySQL 會把 MySQL 的 TIME 欄位讀成 timedelta（從 00:00 起算經過多久），
     例如 06:30 會變成 timedelta(hours=6, minutes=30)。
     """
-    if isinstance(value, time):
-        return value.strftime("%H:%M")
     total_minutes = int(value.total_seconds()) // 60
     hours, minutes = divmod(total_minutes, 60)
     return f"{hours:02d}:{minutes:02d}"

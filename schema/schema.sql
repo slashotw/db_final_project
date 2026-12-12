@@ -161,6 +161,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     CONSTRAINT chk_bookings_pref_single CHECK (preference IS NULL OR seat_count = 1),
     CONSTRAINT chk_bookings_adj_multi   CHECK (adjacent = FALSE OR seat_count >= 2),
     CONSTRAINT chk_bookings_status     CHECK (status IN ('confirmed', 'cancelled')),
+    CONSTRAINT chk_bookings_cancelled  CHECK ((status = 'cancelled') = (cancelled_at IS NOT NULL)),
 
     CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users (user_id),
     -- 當天必須有開這班車
