@@ -191,8 +191,10 @@ t8                                                409 NO_SEAT，ROLLBACK
 ```
 
 - **鎖什麼**：`train_runs` 的一列 = 「某車次在某一天」。同一班次的訂票全部在這裡排隊；不同班次鎖不同列，可以同時進行。
-- **為什麼看得到 A 的結果**：連線設為 READ COMMITTED，每一句 SELECT 都讀最新已 COMMIT 的資料。如果用 InnoDB 預設的 REPEATABLE READ，交易內的普通 SELECT 讀的是「交易中第一次讀取時」的快照，有可能看不到 A 剛 COMMIT 的車票。
-- **不會死結**：每筆訂票只鎖一列，而且是交易裡第一個上鎖的動作，沒有「互相等對方」的情況。
+- **為什麼看得到 A 的結果**：查空位那一句寫在 FOR UPDATE 拿到鎖「之後」，而連線設為 READ COMMITTED，每一句 SELECT 都讀最新已 COMMIT 的資料。
+  InnoDB 預設的 REPEATABLE READ 會在交易中「第一次普通 SELECT」時建立快照，以目前的語句順序，那句也在拿到鎖之後，所以 RR 其實也會正確。
+  選 READ COMMITTED 是為了讓正確性不依賴語句順序：如果之後有人在鎖之前加了一句普通 SELECT，RR 會把快照定在那時候，拿到鎖後仍讀到舊資料而超賣；RC 不會。
+- **不會死結**：每筆訂票交易拿的第一個鎖，都是該班次 `train_runs` 那一列的排他鎖。之後的 INSERT 只會對外鍵參照的父列（users、train_runs、train_stops、seats）加共享鎖，以及對自己新插入的列加排他鎖。共享鎖彼此不衝突，新插入的列在 COMMIT 前別人碰不到，所以不會形成「互相等對方」的循環。
 - **取消**：用單一 `UPDATE … WHERE status = 'confirmed'`，檢查和修改是同一個動作。兩個取消請求同時到，第二個改到 0 列，再查一次後回 409。
 
 ### 自己驗證
@@ -223,7 +225,8 @@ uv run python tools/concurrency_test.py --train 0603 --date 2026-12-07 --from TP
 ### 題型 1：一筆訂單上限改成 N 張（例如 6 張）
 1. `backend/app/core/config.py`：`MAX_SEATS_PER_BOOKING = 6`
 2. `schema/schema.sql`：`chk_bookings_seat_count CHECK (seat_count BETWEEN 1 AND 6)`
-3. 前端：`booking.html` 的 `<input id="seat-count" … max="5">` 改成 6；`main.js` 的 `updateSeatOptions()`、`collectBookingRequest()` 裡的 `count <= 5` 改成 6
+3. 前端：`frontend/js/main.js` 開頭的 `const MAX_SEATS_PER_BOOKING = 5;` 改成 6。
+   前端所有張數檢查都用這個常數：`updateSeatOptions()`、`collectBookingRequest()`，以及訂單詳情頁檢查回應格式的那一段（漏改的話，訂 6 張後詳情頁會顯示格式錯誤）。訂票頁輸入框的 `max` 和說明文字也會由它自動設定，不用改 `booking.html`
 4. 因為改了 schema：`docker compose down -v` 再 `up -d --build`
 
 ### 題型 2：新增一種座位偏好（例如 middle 中間座）
@@ -326,10 +329,13 @@ uv run python tools/concurrency_test.py --train 0603 --date 2026-12-07 --from TP
 可以推算，所以這是刻意保留的衍生資料。理由：(1) 訂票時需要一列真正存在的資料當鎖定對象；(2) 查車次、判斷 404 時直接 JOIN，不用每次換算星期幾。時刻表在營運期間不會變，只在匯入時產生一次，不會不一致。
 
 **為什麼鎖 `train_runs` 的一列，而不是鎖座位？**
-座位能不能賣取決於「區間有沒有重疊」，不是單一座位列的狀態。如果只鎖查到的空座位，另一筆交易可能挑到別的座位、或在檢查與寫入之間插入新的車票。鎖住整個班次最簡單、正確，而且每筆交易只鎖一列，不會死結；不同班次之間仍然可以並行。
+座位能不能賣取決於「區間有沒有重疊」，不是單一座位列的狀態。如果只鎖查到的空座位，另一筆交易可能挑到別的座位、或在檢查與寫入之間插入新的車票。鎖住整個班次最簡單、正確；每筆訂票的第一個鎖都是班次那一列，之後只有共享鎖和自己新插入的列，不會形成循環等待，所以不會死結。不同班次之間仍然可以並行。
 
 **為什麼用 READ COMMITTED？預設的 REPEATABLE READ 不行嗎？**
-InnoDB 預設 REPEATABLE READ，交易中的普通 SELECT 讀的是快照。我們希望拿到鎖之後的查詢一定看到前一筆剛 COMMIT 的車票，所以設成 READ COMMITTED，讓每一句 SELECT 都讀最新已提交的資料。正確性來自 FOR UPDATE 的鎖，隔離層級不需要更高；READ COMMITTED 也比較少間隙鎖（gap lock），等待較少。
+正確性來自 FOR UPDATE 的鎖：同一班次的訂票排隊執行。隔離層級只決定「拿到鎖之後查空位，看不看得到前一筆剛 COMMIT 的車票」。
+InnoDB 預設 REPEATABLE READ，快照在交易中「第一次普通 SELECT」時建立。我們的查空位寫在拿到鎖之後，所以以目前的寫法，RR 其實也正確。
+選 READ COMMITTED 是讓正確性不依賴語句順序：每一句 SELECT 都讀最新已提交的資料，就算有人在鎖之前加一句普通 SELECT，也不會讀到舊快照。READ COMMITTED 也比較少間隙鎖（gap lock），等待較少。
+實測（`tools/concurrency_test.py`，30 個請求搶 20 席）：只把隔離層級改成 REPEATABLE READ，仍然剛好 20 筆成功；改成 REPEATABLE READ 並在鎖之前多一句 `SELECT COUNT(*) FROM tickets`，30 筆全部成功，座位被重複賣出。
 
 **多張票怎麼保證「全部成功或全部失敗」？**
 訂單和所有車票的 INSERT 都在同一個 `transaction()` 裡。配位失敗時根本不會 INSERT；INSERT 中途出錯會 ROLLBACK，資料庫不會留下任何一張。
@@ -348,7 +354,8 @@ InnoDB 預設 REPEATABLE READ，交易中的普通 SELECT 讀的是快照。我�
 - `bookings(user_id)`：查某使用者的訂單
 - `train_stops(station_id)`：依車站找有停靠的車次；`UNIQUE(train_no, station_id)` 用來查某車次在某站的停靠序號
 - `train_runs(travel_date)`：查某天有開的班次
-- `tickets` 的外鍵索引 `(train_no, car_no, row_no, seat_letter)`：比對座位是否被占用
+- `tickets` 主鍵 `(booking_id, car_no, row_no, seat_letter)` 的 `booking_id` 前綴：查空位時，先用 `bookings(train_no, travel_date, status)` 找出這班次有效的訂單，再用 `booking_id` 找到它們的車票
+- `tickets` 外鍵自動建立的 `(train_no, car_no, row_no, seat_letter)`：給外鍵檢查用。查空位的子查詢沒有 `t.train_no` 條件，所以用不到它
 
 **CHECK 約束擋了什麼？**
 `seat_count` 1～5、偏好只限單張、連號只限多張、`from_seq < to_seq`、`status` 只能 confirmed／cancelled、`direction` 只能 S／N、`row_no` 1～4 等。MySQL 8.0.16 之後 CHECK 才會真正執行，所以用 8.4。CHECK 不能跨表，跨表的規則用外鍵。

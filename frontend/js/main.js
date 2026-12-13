@@ -25,6 +25,9 @@
   const STATIONS_URL = "/stations";
   const SCHEDULES_URL = "/schedules";
   const SEATS_URL = "/seats";
+  // 【組別實作】一筆訂單最多幾張票，要和後端 config.py 的 MAX_SEATS_PER_BOOKING 一致。
+  // 前端所有張數檢查、訂票頁輸入框的上限與說明文字都用這個常數，改上限時只要改這一行。
+  const MAX_SEATS_PER_BOOKING = 5;
   // Read settings from config.js, which must be loaded before this script.
   const config = window.MINI_THSR_CONFIG;
   // getElementById() finds an HTML element by its id, such as the user dropdown.
@@ -418,14 +421,14 @@
 
   // Toggle seat options according to ticket count; this does not allocate any seats.
   // One ticket: allow a preference but clear and disable adjacent seating.
-  // Two to five tickets: clear and disable preference; adjacent seating is optional and unchecked by default.
-  // Keep the adjacency selection when switching among 2–5 tickets; disable both options for invalid counts.
+  // Two to MAX_SEATS_PER_BOOKING tickets: clear and disable preference; adjacent seating is optional and unchecked by default.
+  // Keep the adjacency selection when switching among multiple-ticket counts; disable both options for invalid counts.
   function updateSeatOptions() {
     const count = Number(document.getElementById("seat-count").value);
     const preference = document.getElementById("preference");
     const adjacent = document.getElementById("adjacent");
     const single = Number.isInteger(count) && count === 1;
-    const multiple = Number.isInteger(count) && count >= 2 && count <= 5;
+    const multiple = Number.isInteger(count) && count >= 2 && count <= MAX_SEATS_PER_BOOKING;
     preference.disabled = !single;
     if (!single) preference.value = "";
     adjacent.disabled = !multiple;
@@ -433,14 +436,15 @@
   }
 
   // Collect the booking request from the current user, trip, and seat options.
-  // For one ticket, an empty preference becomes null; other strings are passed to backend validation unchanged.
+  // For one ticket, an empty preference becomes null; otherwise the trimmed text is sent for backend validation.
+  // 【組別實作】送出前去掉前後空白，避免「 window」這種多打空白的輸入被後端判為不合法。
   // For multiple tickets, preference is null; for one ticket, adjacent is false.
   // This version stores adjacent seating in the Boolean adjacent field of the frontend draft.
   // The backend must support this existing adjacent extension and validate all inputs.
   function collectBookingRequest() {
     const count = Number(document.getElementById("seat-count").value);
-    const preference = document.getElementById("preference").value;
-    const multiple = Number.isInteger(count) && count >= 2 && count <= 5;
+    const preference = document.getElementById("preference").value.trim();
+    const multiple = Number.isInteger(count) && count >= 2 && count <= MAX_SEATS_PER_BOOKING;
     return {
       user_id: getCurrentUserId(),
       train_no: selectedTrip.train_no,
@@ -448,18 +452,22 @@
       from_station_id: selectedTrip.from_station_id,
       to_station_id: selectedTrip.to_station_id,
       seat_count: count,
-      preference: count === 1 && preference.trim() !== "" ? preference : null,
+      preference: count === 1 && preference !== "" ? preference : null,
       adjacent: multiple && document.getElementById("adjacent").checked
     };
   }
 
   // Initialize the booking page, display selected train details, and handle confirmation.
   // Ticket count determines enabled seat options; users choose adjacency for multiple tickets.
-  // HTML validates a count of 1–5; JavaScript also checks user selection and train data.
+  // HTML validates a count of 1–MAX_SEATS_PER_BOOKING; JavaScript also checks user selection and train data.
   // Only a successful POST /bookings response can trigger navigation.
   function initializeBooking() {
     const form = document.getElementById("booking-form");
     if (!form) return;
+    // 【組別實作】把張數上限套用到輸入框的 max 與下方說明文字
+    const seatCountInput = document.getElementById("seat-count");
+    seatCountInput.max = String(MAX_SEATS_PER_BOOKING);
+    seatCountInput.nextElementSibling.textContent = "Enter an integer from 1 to " + MAX_SEATS_PER_BOOKING + ".";
     initializeTrip();
     initializeSeats();
     updateSeatOptions();
@@ -733,7 +741,7 @@
       if (requestNumber !== detailRequestNumber || userId !== currentUserId) return;
       if (!Array.isArray(bookings) || !bookings.every(function (booking) {
         return booking && typeof booking.booking_id === "string" && typeof booking.user_id === "string" &&
-          Number.isInteger(booking.seat_count) && booking.seat_count >= 1 && booking.seat_count <= 5 &&
+          Number.isInteger(booking.seat_count) && booking.seat_count >= 1 && booking.seat_count <= MAX_SEATS_PER_BOOKING &&
           Array.isArray(booking.seats) && booking.seats.length === booking.seat_count &&
           booking.seats.every(function (seat) { return seat && typeof seat.seat_id === "string" && seat.seat_id.trim(); });
       })) throw new Error("The Booking API response has an invalid format.");

@@ -73,6 +73,7 @@
         <div class="form-grid booking-grid">
           <div class="field"><label for="seat-count">Number of Tickets <span class="required">Required</span></label>
             <!-- type="number", min, max, and step let the browser validate whole numbers from 1 to 5.
+                 【組別實作】max 與下方說明文字會由 main.js 依 MAX_SEATS_PER_BOOKING 覆蓋。
                  value="1" is the default ticket count; normal form submission rejects values such as 6 or 1.5. -->
             <input id="seat-count" name="seat_count" type="number" min="1" max="5" step="1" value="1" required><p class="help">Enter an integer from 1 to 5.</p></div>
           <div class="field"><label for="preference">Seat Preference <span class="optional">Optional</span></label>

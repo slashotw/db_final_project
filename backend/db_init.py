@@ -32,7 +32,8 @@ from app.core.database import get_connection, transaction
 
 logger = logging.getLogger("db_init")
 
-TIME_PATTERN = re.compile(r"^\d{1,2}:\d{2}$")
+# 時刻：H:MM 或 HH:MM，也接受帶秒數的 HH:MM:SS（秒數會被忽略）
+TIME_PATTERN = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
 
 
 # =============================================================================
@@ -61,11 +62,13 @@ def read_csv(path: Path) -> tuple[list[str], list[list[str]]]:
 
 
 def normalize_time(text: str) -> str:
-    """把時刻整理成 HH:MM（例如 6:30 → 06:30）。"""
+    """把時刻整理成 HH:MM（例如 6:30 → 06:30、06:30:00 → 06:30）。"""
     if not TIME_PATTERN.match(text):
         raise ValueError(f"時刻格式錯誤：{text!r}，應為 HH:MM")
-    hours, minutes = (int(part) for part in text.split(":"))
-    if not (0 <= hours <= 23 and 0 <= minutes <= 59):
+    parts = [int(part) for part in text.split(":")]
+    hours, minutes = parts[0], parts[1]
+    seconds = parts[2] if len(parts) == 3 else 0
+    if not (0 <= hours <= 23 and 0 <= minutes <= 59 and 0 <= seconds <= 59):
         raise ValueError(f"時刻超出範圍：{text!r}")
     return f"{hours:02d}:{minutes:02d}"
 
